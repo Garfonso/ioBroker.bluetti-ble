@@ -1,7 +1,7 @@
 {
   "common": {
     "name": "bluetti-ble",
-    "version": "0.2.3",
+    "version": "0.2.4",
     "news": {
       "0.2.4": {
         "en": "V2 and APEX 300 now get the ac_output_on and dc_output_on states, so the AC and DC output can be read and switched\nthe polling interval is now limited in code to the 2 to 3600 seconds the settings dialog offers\nadded a link to the manufacturer in the README and improved the package description",

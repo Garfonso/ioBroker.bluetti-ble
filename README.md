@@ -148,7 +148,7 @@ setting before it gets a named state.
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
-### **WORK IN PROGRESS**
+### 0.2.4 (2026-12-14)
 * (Garfonso/Claude) V2 and APEX 300 now get the `ac_output_on` and `dc_output_on` states. Their values were computed but thrown away, because no object existed for them - so the AC and DC output were missing both as a reading and as a switch
 * (Garfonso/Claude) the polling interval is now limited in code to the 2 to 3600 seconds the settings dialog offers, and a corrected value is logged
 * (Garfonso/Claude) added a link to the manufacturer in the README, reworded the Portuguese, Dutch and French adapter title and gave the npm package a real description
@@ -169,9 +169,6 @@ setting before it gets a named state.
 ### 0.2.0 (2026-10-09)
 * (Garfonso/Claude) renamed adapter from `bluetti-battery` to `bluetti-ble` to distinguish it from the cloud-based `bluetti` adapter
 * (Garfonso/Claude) added a read-only / safe mode: experimental device profiles are no longer written to by default
-
-### 0.1.1 (2026-06-23)
-* (Garfonso/Claude) add very experimental support for APEX 300.
 
 [Older changelogs can be found there](CHANGELOG_OLD.md)
 
