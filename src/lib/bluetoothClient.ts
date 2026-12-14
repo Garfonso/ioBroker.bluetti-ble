@@ -1,32 +1,14 @@
-import { createBluetooth } from 'node-ble';
-import type { Adapter, Device, GattCharacteristic } from 'node-ble';
-import type { EventEmitter } from 'node:events';
 import type { DeviceCommand } from './commands';
+import type { AdapterTimers, BleTransport, ClientLogger } from './transport';
 import { EncryptedConnection, PassthroughConnection } from './v2/connection';
 import type { Connection } from './v2/connection';
 
-const SERVICE_UUID = '0000ff00-0000-1000-8000-00805f9b34fb';
-const WRITE_UUID = '0000ff02-0000-1000-8000-00805f9b34fb';
-const NOTIFY_UUID = '0000ff01-0000-1000-8000-00805f9b34fb';
-
 const RESPONSE_TIMEOUT_MS = 5000;
-const CONNECT_TIMEOUT_MS = 30000;
 const HANDSHAKE_TIMEOUT_MS = 15000;
 const MAX_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 200;
 
-export interface ClientLogger {
-    debug(msg: string): void;
-    info(msg: string): void;
-    warn(msg: string): void;
-    error(msg: string): void;
-}
-
-/** Adapter-backed timers so all timeouts are cleaned up on unload. */
-export interface AdapterTimers {
-    setTimeout: (cb: () => void, ms: number) => ioBroker.Timeout | undefined;
-    clearTimeout: (handle: ioBroker.Timeout | undefined) => void;
-}
+export type { AdapterTimers, BleTransport, ClientLogger } from './transport';
 
 interface PendingCommand {
     command: DeviceCommand;
@@ -36,34 +18,41 @@ interface PendingCommand {
 }
 
 /**
- * Talks MODBUS-over-Bluetooth to a single Bluetti device via BlueZ (node-ble).
- * Commands are serialized: one request is on the wire at a time, matching the
- * original bluetti_mqtt client behaviour.
+ * Talks MODBUS-over-Bluetooth to a single Bluetti device. Commands are
+ * serialized: one request is on the wire at a time, matching the original
+ * bluetti_mqtt client behaviour.
+ *
+ * The byte pipe itself comes from a {@link BleTransport}, so the same framing,
+ * queue, retry and v2 handshake logic runs whether this process owns the
+ * Bluetooth controller (BlueZ) or the ble-gateway adapter owns it for us.
  */
 export class BluetoothClient {
-    private destroyBluetooth?: () => void;
-    private adapter?: Adapter;
-    private device?: Device;
-    private writeChar?: GattCharacteristic;
-    private notifyChar?: GattCharacteristic;
     private connection?: Connection;
+    private linked = false;
 
     private notifyBuffer = Buffer.alloc(0);
     private pending?: PendingCommand;
     private readonly queue: Array<() => void> = [];
     private busy = false;
     private closed = false;
-    private busErrorSeen = false;
-
-    /** Advertised device name, available after connect(). */
-    name?: string;
 
     constructor(
         private readonly address: string,
         private readonly log: ClientLogger,
         private readonly onDisconnect: () => void,
         private readonly timers: AdapterTimers,
+        private readonly transport: BleTransport,
     ) {}
+
+    /** Advertised device name, available after connect() where the transport knows it. */
+    get name(): string | undefined {
+        return this.transport.name;
+    }
+
+    /** Which Bluetooth controller is in use, if the transport occupies one. */
+    get controller(): string | undefined {
+        return this.transport.controller;
+    }
 
     private delayMs(ms: number): Promise<void> {
         return new Promise(resolve => {
@@ -72,45 +61,13 @@ export class BluetoothClient {
     }
 
     get connected(): boolean {
-        return !!this.device && !!this.writeChar && !!this.notifyChar && !!this.connection && !this.closed;
+        return this.linked && !!this.connection && !this.closed;
     }
 
     async connect(): Promise<void> {
         this.closed = false;
-        this.busErrorSeen = false;
-        const { bluetooth, destroy } = createBluetooth();
-        this.destroyBluetooth = destroy;
-
-        // The bus is not part of node-ble's public API and therefore missing from
-        // its type declarations, hence the cast.
-        const bus = (bluetooth as { dbus?: EventEmitter }).dbus;
-        if (bus) {
-            bus.on('error', (err: Error) => this.handleBusError(err));
-        } else {
-            this.log.warn('node-ble no longer exposes the D-Bus connection, bus errors cannot be handled');
-        }
-
-        this.adapter = await bluetooth.defaultAdapter();
-        if (!(await this.adapter.isPowered())) {
-            throw new Error('Bluetooth adapter is not powered on');
-        }
-        if (!(await this.adapter.isDiscovering())) {
-            await this.adapter.startDiscovery();
-        }
-
-        this.log.debug(`Waiting for device ${this.address}...`);
-        this.device = await this.adapter.waitDevice(this.address.toUpperCase(), CONNECT_TIMEOUT_MS);
-
-        this.device.on('disconnect', () => this.handleDisconnect());
-
-        await this.device.connect();
-        this.name = await this.device.getName().catch(() => undefined);
-        this.log.info(`Connected to ${this.address}${this.name ? ` (${this.name})` : ''}`);
-
-        const gatt = await this.device.gatt();
-        const service = await gatt.getPrimaryService(SERVICE_UUID);
-        this.writeChar = await service.getCharacteristic(WRITE_UUID);
-        this.notifyChar = await service.getCharacteristic(NOTIFY_UUID);
+        await this.transport.connect(() => this.handleDisconnect());
+        this.linked = true;
     }
 
     /**
@@ -120,17 +77,27 @@ export class BluetoothClient {
      * @param encrypted
      */
     async beginSession(encrypted: boolean): Promise<void> {
-        if (!this.writeChar || !this.notifyChar) {
+        if (!this.linked) {
             throw new Error('not connected');
         }
-        const writeRaw = (buffer: Buffer): Promise<void> => this.writeChar!.writeValue(buffer, { type: 'command' });
+        const writeRaw = (buffer: Buffer): Promise<void> => {
+            // The gateway refuses a frame above the negotiated MTU instead of
+            // fragmenting it, so say so plainly rather than time out.
+            if (buffer.length > this.transport.maxWriteLength) {
+                return Promise.reject(
+                    new Error(
+                        `frame of ${buffer.length} bytes exceeds the ${this.transport.maxWriteLength} byte limit`,
+                    ),
+                );
+            }
+            return this.transport.write(buffer);
+        };
         const onPlaintext = (buffer: Buffer): void => this.handlePlaintext(buffer);
         this.connection = encrypted
             ? new EncryptedConnection(onPlaintext, writeRaw)
             : new PassthroughConnection(onPlaintext, writeRaw);
 
-        await this.notifyChar.startNotifications();
-        this.notifyChar.on('valuechanged', (data: Buffer) => {
+        await this.transport.startNotifications((data: Buffer) => {
             void this.connection?.onPacket(data).catch((err: Error) => this.log.debug(`packet error: ${err.message}`));
         });
 
@@ -177,7 +144,7 @@ export class BluetoothClient {
     private async attemptWithRetries(command: DeviceCommand): Promise<Buffer> {
         let lastError: RetryError = new Error('command failed');
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-            if (this.closed || !this.writeChar) {
+            if (this.closed || !this.linked) {
                 throw new Error('not connected');
             }
             try {
@@ -197,7 +164,7 @@ export class BluetoothClient {
     /** A single request/response round-trip. */
     private singleAttempt(command: DeviceCommand): Promise<Buffer> {
         return new Promise<Buffer>((resolve, reject) => {
-            if (!this.writeChar || !this.connection) {
+            if (!this.linked || !this.connection) {
                 reject(new Error('not connected'));
                 return;
             }
@@ -229,25 +196,9 @@ export class BluetoothClient {
             this.pending.reject(new Error('disconnecting'));
             this.pending = undefined;
         }
-        try {
-            await this.notifyChar?.stopNotifications();
-        } catch {
-            /* ignore */
-        }
-        try {
-            await this.device?.disconnect();
-        } catch {
-            /* ignore */
-        }
-        try {
-            this.destroyBluetooth?.();
-        } catch {
-            /* ignore */
-        }
-        this.writeChar = undefined;
-        this.notifyChar = undefined;
+        await this.transport.disconnect();
+        this.linked = false;
         this.connection = undefined;
-        this.device = undefined;
     }
 
     private runNext(): void {
@@ -310,39 +261,12 @@ export class BluetoothClient {
         }
     }
 
-    /**
-     * dbus-next forwards stream errors, a failed handshake and a failed "Hello"
-     * as an "error" event on the bus. Node turns an unhandled one into an
-     * uncaught exception, which would take the whole process down - in compact
-     * mode that is js-controller with every other adapter inside it. So treat a
-     * broken bus like a disconnected device and let the adapter reconnect.
-     *
-     * @param err the error dbus-next emitted on the bus
-     */
-    private handleBusError(err: Error): void {
-        if (this.closed) {
-            // disconnect() ends the socket, which races a handshake that is
-            // still in flight: dbus-next then writes to an ended stream.
-            this.log.debug(`D-Bus error while shutting down: ${err.message}`);
-            return;
-        }
-        if (this.busErrorSeen) {
-            // A dying stream usually emits more than once.
-            this.log.debug(`Further D-Bus error: ${err.message}`);
-            return;
-        }
-        this.busErrorSeen = true;
-        this.log.warn(`D-Bus connection to BlueZ failed: ${err.message}`);
-        this.handleDisconnect();
-    }
-
     private handleDisconnect(): void {
         if (this.closed) {
             return;
         }
         this.log.warn(`Device ${this.address} disconnected`);
-        this.writeChar = undefined;
-        this.notifyChar = undefined;
+        this.linked = false;
         this.connection = undefined;
         this.rejectPending(new Error('device disconnected'));
         this.onDisconnect();

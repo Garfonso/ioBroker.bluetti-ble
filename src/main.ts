@@ -7,6 +7,7 @@ import { ReadHoldingRegisters, WriteSingleRegister } from './lib/commands';
 import type { DeviceField, FieldValue } from './lib/fields';
 import { stateMeta } from './lib/stateroles';
 import { BluetoothClient, ModbusError } from './lib/bluetoothClient';
+import { BlueZTransport } from './lib/bluezTransport';
 import { buildDevice, coveredNames, detectFromName, resolvePackIndex, SUPPORTED_TYPES } from './lib/devices';
 import type { DeviceDefinition } from './lib/devices';
 
@@ -80,10 +81,17 @@ class BluettiBle extends utils.Adapter {
         if (this.stopping) {
             return;
         }
-        this.client = new BluetoothClient(mac, this.log, () => this.handleDisconnect(mac), {
-            setTimeout: (cb, ms) => this.setTimeout(cb, ms),
-            clearTimeout: handle => this.clearTimeout(handle),
-        });
+        const transport = new BlueZTransport(mac, this.log);
+        this.client = new BluetoothClient(
+            mac,
+            this.log,
+            () => this.handleDisconnect(mac),
+            {
+                setTimeout: (cb, ms) => this.setTimeout(cb, ms),
+                clearTimeout: handle => this.clearTimeout(handle),
+            },
+            transport,
+        );
         try {
             await this.client.connect();
         } catch (err) {
