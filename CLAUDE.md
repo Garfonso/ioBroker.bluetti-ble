@@ -158,18 +158,22 @@ drop the alias and verify with `npm ls node-gyp`.
     hand, e.g. `ln -s ../mocha/bin/mocha.js node_modules/.bin/mocha`. CI is
     unaffected (`npm ci` there links normally).
   - git has `core.fileMode false` set locally to avoid spurious exec-bit diffs.
-- Local npm is 12.x, which **does not run dependency install scripts**. This
-  breaks `npm run test:integration` for any adapter (not our code): in the
-  harness dir `/tmp/test-iobroker.bluetti-ble` js-controller's `install` script
-  (`iobroker.js setup first`, creates `iobroker-data/`) and esbuild's binary
-  download are skipped. Symptoms: `iobroker-data/iobroker.json: ENOENT`, then
-  `esbuild: Failed to install correctly`. Workaround after a failing first run:
-  ```bash
-  cd /tmp/test-iobroker.bluetti-ble/node_modules/iobroker.js-controller && node iobroker.js setup first
-  cd /tmp/test-iobroker.bluetti-ble/node_modules/esbuild && node install.js
-  ```
-  then rerun `npm run test:integration`. CI uses the Node-bundled npm (< 12),
-  so it should be unaffected.
+- Local npm is 12.x, which **does not run dependency install scripts**. That
+  used to break `npm run test:integration` for every adapter, because the
+  harness dir `/tmp/test-iobroker.bluetti-ble` never got js-controller's
+  `setup first` (no `iobroker-data/`) nor esbuild's binary. `@iobroker/testing`
+  handles both since 6.3.5, so **no manual workaround is needed any more** - do
+  not re-add one. If the old symptoms (`iobroker-data/iobroker.json: ENOENT`,
+  `esbuild: Failed to install correctly`) ever come back, check the installed
+  testing version first:
+  - 6.3.1 lists js-controller and esbuild in `allowScripts`,
+  - 6.3.2 replaced `@alcalzone/esbuild-register` with `tsx` for TS adapters,
+  - 6.3.4 calls `setup first` itself (js-controller 8 dropped its install
+    script), and 6.3.5 picks js-controller 7.2.5 on Node.js < 22.22.2, where
+    the js-controller 8 dev build fails `engine-strict`.
+
+  Delete the harness dir before testing a dependency bump; otherwise the run
+  reuses the previously installed js-controller and tsx.
 
 ## Project
 
