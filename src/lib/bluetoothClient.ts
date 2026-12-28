@@ -1,5 +1,5 @@
 import { createBluetooth } from 'node-ble';
-import type { Adapter, Bluetooth, Device, GattCharacteristic } from 'node-ble';
+import type { Adapter, Device, GattCharacteristic } from 'node-ble';
 import type { EventEmitter } from 'node:events';
 import type { DeviceCommand } from './commands';
 import { EncryptedConnection, PassthroughConnection } from './v2/connection';
@@ -41,7 +41,6 @@ interface PendingCommand {
  * original bluetti_mqtt client behaviour.
  */
 export class BluetoothClient {
-    private bluetooth?: Bluetooth;
     private destroyBluetooth?: () => void;
     private adapter?: Adapter;
     private device?: Device;
@@ -80,7 +79,6 @@ export class BluetoothClient {
         this.closed = false;
         this.busErrorSeen = false;
         const { bluetooth, destroy } = createBluetooth();
-        this.bluetooth = bluetooth;
         this.destroyBluetooth = destroy;
 
         // The bus is not part of node-ble's public API and therefore missing from
