@@ -1,8 +1,7 @@
 {
 	"require": [
 		"test/mocha.setup.js",
-		"ts-node/register",
-		"source-map-support/register"
+		"tsx/cjs"
 	],
 	"watch-files": [
 		"src/**/*.test.ts"

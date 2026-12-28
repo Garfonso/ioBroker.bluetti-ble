@@ -6,9 +6,10 @@
   unrelated changes.
 - A commit does **not** need to build or run successfully on its own — work in
   progress is fine to commit.
-- **Before committing:** run `npm run lint` (or `npm run lint:fix`) and clean up
-  all errors and warnings, then run the tests (`npm run test:ts` and
-  `npm run test:package`; also `npm run check` for types).
+- **Before committing:** run `npm run lint` (Oxlint + an Oxfmt format check) and
+  clean up all errors and warnings - `npx oxlint --fix` and `npm run format` fix
+  most of them - then run the tests (`npm run test:ts` and `npm run test:package`;
+  also `npm run check` for types).
 - Use [Conventional Commits](https://www.conventionalcommits.org/) style subjects
   (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
 
@@ -53,7 +54,9 @@
 ## Module system: stay CommonJS — do NOT migrate to ESM
 
 The package is CommonJS (no `"type": "module"`), `tsconfig` uses
-`module: commonjs` (extending `@tsconfig/node22` but overriding resolution).
+`module: node18` with `moduleResolution: nodenext` (extending `@tsconfig/node22`).
+Because the package is CommonJS, nodenext resolves our `.ts` files with
+`require()` semantics, so relative imports need **no** `.js` extension.
 **Keep it that way.** A full ESM migration was attempted (2026-06-15) and
 **proven to break the adapter in production** — `npm run test:integration`
 failed where CommonJS passed.
@@ -74,13 +77,15 @@ Why (so it can be re-explained):
   loader (`--import`/`register()`), which it currently does not.
 
 Consequences:
-- TypeScript 6 is **not** adoptable cleanly: it deprecates the classic `node`
-  module resolution that pairs with `module: commonjs` (error TS5107). The only
-  TS 6 path that keeps the working runtime is `"ignoreDeprecations": "6.0"`.
-  Staying on TS 5.9 is the supported choice; the W0083 repo-checker item is only
-  a "newer version available" warning.
-- ts-node version is irrelevant to production — **production does not use ts-node**
-  (it uses esbuild-register). ts-node is only our local test/dev runner.
+- The runtime constraint is about the **module format**, not the TypeScript
+  version. TypeScript 7 removed the classic `node`/node10 resolution
+  (`error TS5108`), which is why the tsconfig moved to `node18`/`nodenext`
+  (2026-12-28). That keeps CommonJS output and was verified with
+  `npm run test:integration` against js-controller 8.0.3-alpha.5.
+- The local TS runner is irrelevant to production — **production does not use
+  ts-node or tsx** (it uses esbuild-register). `tsx` is only our test/dev runner;
+  it replaced `ts-node`, which cannot work with TypeScript 7 (no classic
+  compiler API any more).
 
 ## Dependency: `node-ble` is an alias to a fork
 
@@ -129,8 +134,9 @@ leaving every user's install broken.
 Bonus: unlike upstream 1.13.0 the fork ships its own type declarations
 (`node_modules/node-ble/src/index.d.ts`), so the hand-written
 `src/lib/node-ble.d.ts` was dropped. Keeping both was a trap - an ambient
-`declare module 'node-ble'` wins in a full `tsc` run, while ts-node resolves the
-shipped ones, so `npm run check` and `npm run test:ts` disagreed about the type.
+`declare module 'node-ble'` wins in a full `tsc` run, while the TS test runner
+resolves the shipped ones, so `npm run check` and `npm run test:ts` disagreed
+about the type.
 Two signatures in the shipped types are wrong (`readValue(offset?: number)` and
 `isConnected(): Promise<string>`); we do not use either, but check before
 reaching for them.
@@ -143,9 +149,16 @@ drop the alias and verify with `npm ls node-gyp`.
 
 ## Code style
 
-- **Never mix `type` and value specifiers in one import statement.** The ts-node
-  setup ioBroker uses fails to parse e.g. `import { Foo, type Bar } from './x'`.
-  Split them: `import { Foo } from './x';` + `import type { Bar } from './x';`.
+- **Keep `type` and value specifiers in separate import statements:**
+  `import { Foo } from './x';` + `import type { Bar } from './x';`, not
+  `import { Foo, type Bar } from './x'`.
+  This used to be a hard requirement because the ts-node setup could not parse
+  the inline form. Since the move to Oxlint/tsx (2026-12-28) that is no longer
+  true - it was measured, with an inline `type` specifier in a module that
+  `src/main.ts` pulls in: `npm run test:ts` passes under tsx and
+  `npm run test:integration` passes under esbuild-register, which is the
+  production loader. So the split is now a **style** rule for consistency with
+  the existing code, not a technical one.
 
 ## Environment quirks
 
@@ -156,7 +169,15 @@ drop the alias and verify with `npm ls node-gyp`.
     package is there (hit after bumping `@iobroker/testing` to 6: `mocha:
     command not found`). A manual `ln -s` into `.bin` does work, so relink by
     hand, e.g. `ln -s ../mocha/bin/mocha.js node_modules/.bin/mocha`. CI is
-    unaffected (`npm ci` there links normally).
+    unaffected (`npm ci` there links normally). The ox-config toolchain needs
+    these, run from `node_modules/.bin`:
+    ```bash
+    ln -sf ../typescript/bin/tsc tsc
+    ln -sf ../oxlint/bin/oxlint oxlint
+    ln -sf ../oxfmt/bin/oxfmt oxfmt
+    ln -sf ../oxlint-tsgolint/bin/tsgolint.js tsgolint
+    ln -sf ../tsx/dist/cli.mjs tsx
+    ```
   - git has `core.fileMode false` set locally to avoid spurious exec-bit diffs.
 - Local npm is 12.x, which **does not run dependency install scripts**. That
   used to break `npm run test:integration` for every adapter, because the
@@ -180,7 +201,9 @@ drop the alias and verify with `npm ls node-gyp`.
 ioBroker adapter for Bluetti power stations. TypeScript port of the BLE/MODBUS
 protocol from [bluetti_mqtt](https://github.com/warhammerkid/bluetti_mqtt).
 Runs TS directly, no build step: js-controller transpiles via
-`@alcalzone/esbuild-register` (CommonJS); our local tests/dev use `ts-node`.
+`@alcalzone/esbuild-register` (CommonJS); our local tests/dev use `tsx`.
+Lint and format come from `@iobroker/ox-config` (Oxlint + Oxfmt), which also
+provides the TypeScript used by `npm run check`.
 BLE via `node-ble` (BlueZ/D-Bus). One device per adapter instance. See
 `src/lib/` for the protocol layer. See the module-system note above before
 touching `tsconfig`/`package.json` module settings.

@@ -8,11 +8,11 @@
 		// TypeScript files are executed directly without transpilation
 		"noEmit": true,
 
-		// The node22 base uses nodenext/node16 module resolution (ESM), which would
-		// require .js extensions on relative imports. We run via ts-node in
-		// CommonJS, so keep classic CommonJS resolution.
-		"module": "commonjs",
-		"moduleResolution": "node",
+		// The package is CommonJS (no "type": "module"), so nodenext resolves our
+		// .ts files with require() semantics: relative imports need no .js
+		// extension. Classic "node" (node10) resolution is gone in TypeScript 7.
+		"module": "node18",
+		"moduleResolution": "nodenext",
 
 		// @tsconfig/node22 >= 22.0.6 pins "types" to ["node"], which drops the
 		// mocha globals (describe/it) used by the *.test.ts files.

@@ -39,14 +39,12 @@
     "@alcalzone/release-script-plugin-license": "^5.2.2",
     "@alcalzone/release-script-plugin-manual-review": "^5.2.0",
     "@iobroker/adapter-dev": "^2.0.0",
-    "@iobroker/eslint-config": "^2.3.4",
+    "@iobroker/ox-config": "^0.1.0",
     "@iobroker/testing": "^6.3.5",
     "@tsconfig/node22": "^22.0.8",
     "@types/iobroker": "npm:@iobroker/types@^7.1.2",
     "@types/node": "^22.20.0 < 23",
-    "source-map-support": "^0.5.21",
-    "ts-node": "^10.9.2",
-    "typescript": "~5.9.3"
+    "tsx": "^4.23.16"
   },
   "main": "src/main.ts",
   "files": [
@@ -59,8 +57,8 @@
   ],
   "scripts": {
     "check": "tsc --noEmit",
-    "lint": "eslint .",
-    "lint:fix": "eslint . --fix",
+    "lint": "oxlint && oxfmt --check",
+    "format": "oxfmt",
     "test:ts": "mocha --config test/mocharc.custom.json \"src/**/*.test.ts\"",
     "test:package": "mocha test/package --exit",
     "test:integration": "mocha test/integration --exit",
