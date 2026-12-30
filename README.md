@@ -175,7 +175,7 @@ setting before it gets a named state.
 ## License
 MIT License
 
-Copyright (c) 2026 Garfonso <garfonso@mobo.info>
+Copyright (c) 2026-2027 Garfonso <garfonso@mobo.info>
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
