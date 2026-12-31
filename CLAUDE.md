@@ -15,16 +15,21 @@
 
 ## Admin UI
 
-- **Validate `admin/jsonConfig.json` against the official schema** after changing
-  it. Nothing in `npm run test:package` checks it, so a wrong `type` or a
-  misspelled property is otherwise only visible in the browser:
-  ```bash
-  curl -sfLO https://raw.githubusercontent.com/ioBroker/ioBroker.admin/master/packages/jsonConfig/schemas/jsonConfig.json
-  npx -y ajv-cli@5 validate -s jsonConfig.json -d admin/jsonConfig.json --strict=false
-  ```
+- **`admin/jsonConfig.json` is schema-checked by `npm run test:package`** - the
+  test is called "Check JSON config file" and downloads the schema from
+  [ioBroker/json-config](https://github.com/ioBroker/json-config/blob/main/schemas/jsonConfig.json)
+  (`@iobroker/testing` 6.3.5, `tests/packageFiles`). The repo checker validates the
+  same file against the same schema (`W5513`/`W5515`). So a wrong `type` or a
+  misspelled property fails locally already - no extra step needed. The check
+  downloads the schema, so it needs network; `ignoreJsonConfigValidation: true`
+  would turn it off, and we do not set it.
   The schema sets `additionalProperties: false` per item type, so it catches
   unknown keys as well as unknown types - verified by feeding it a deliberately
-  broken copy.
+  broken copy. To see the errors without the whole suite:
+  ```bash
+  curl -sfLO https://raw.githubusercontent.com/ioBroker/json-config/main/schemas/jsonConfig.json
+  npx -y ajv-cli@5 validate -s jsonConfig.json -d admin/jsonConfig.json --strict=false
+  ```
 
   Every label and help text needs an entry in **all 11** `admin/i18n/*.json`
   files, and no value may be identical to the English one: the repository check
