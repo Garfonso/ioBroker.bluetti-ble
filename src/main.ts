@@ -12,6 +12,7 @@ import { BlueZTransport } from './lib/bluezTransport';
 import { buildDevice, coveredNames, detectFromName, resolvePackIndex, SUPPORTED_TYPES } from './lib/devices';
 import type { DeviceDefinition } from './lib/devices';
 import { GatewayTransport } from './lib/gatewayTransport';
+import { COMMANDS, HELP } from './lib/help';
 import { resolveController } from './lib/transport';
 import type { BleTransport } from './lib/transport';
 import { bluetoothControllerUsers, claimBluetoothController, usedBySuffix } from './lib/used-resources';
@@ -563,8 +564,13 @@ class BluettiBle extends utils.Adapter {
                 this.sendTo(obj.from, obj.command, payload, obj.callback);
             }
         };
-        // First: gattNotify and gattDisconnected arrive as messages and must
-        // reach the gateway client even while we are still connecting.
+        // Needs neither a device nor a gateway, so nothing may fail before it.
+        if (obj.command === 'help') {
+            respond({ help: HELP, commands: COMMANDS });
+            return;
+        }
+        // Before the guards: gattNotify and gattDisconnected arrive as messages
+        // and must reach the gateway client even while we are still connecting.
         if (this.ble?.handleMessage(obj)) {
             return;
         }

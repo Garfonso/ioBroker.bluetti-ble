@@ -134,6 +134,10 @@
     "mode": "daemon",
     "type": "energy",
     "messagebox": true,
+    "supportedMessages": {
+      "custom": true,
+      "help": true
+    },
     "compact": false,
     "os": [
       "linux"

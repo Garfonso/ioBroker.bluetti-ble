@@ -179,6 +179,13 @@ setting in the app, `scanRange` again, and look for the register whose value
 matches the new setting. Then `writeRegister` to confirm it controls the
 setting before it gets a named state.
 
+### Messages for scripts and AI agents
+
+`sendTo('bluetti-ble.0', 'help', {}, console.log)` answers with a description of
+all messages and the most important states. The list `commands` in the answer
+marks the ones that change something with `write: true`. It works without a
+connected device.
+
 ## Changelog
 <!--
 	Placeholder for the next version (at the beginning of the line):
@@ -190,6 +197,8 @@ setting before it gets a named state.
 * (Garfonso/Claude) with js-controller 8 the adapter announces the Bluetooth controller it occupies, warns when another instance announced the same one, and marks those in the controller list of the settings
 * (Garfonso/Claude) `bluetooth_connected` is no longer a writable switch. It reports whether a Bluetooth client is connected - which is the adapter itself - and was only writable because the whole register block is marked writable
 * (Garfonso/Claude) a pack reading with an implausible pack number no longer creates a `packs.<n>` channel for a pack the device cannot have
+* (Garfonso/Claude) added the message `help`: a description of all messages for AI agents (e.g. pi-agent) and script authors, declared with `common.supportedMessages.help`
+* (Garfonso/Claude) the debug message about a retried command now names the registers and how much of the reply arrived
 * (Garfonso/Claude) removed an unused translation key from the settings dialog
 
 ### 0.2.4 (2026-12-14)
