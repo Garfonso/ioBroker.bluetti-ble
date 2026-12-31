@@ -243,6 +243,36 @@ describe('BluetoothClient over a transport', () => {
         expect(h.transport.writes, 'no retry after a device rejection').to.have.lengthOf(1);
     });
 
+    /** Send a register write and answer it with `reply`; resolves with the error, if any. */
+    async function writeAnsweredWith(reply: (h: Harness) => Buffer): Promise<Error | undefined> {
+        const h = await connected();
+        const result = h.client.writeRegister(3019, 10).then(
+            () => undefined,
+            (e: Error) => e,
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+        h.transport.emit(reply(h));
+        return result;
+    }
+
+    it('resolves a register write the device echoes', async () => {
+        expect(await writeAnsweredWith(h => h.transport.writes[0])).to.equal(undefined);
+    });
+
+    it('takes MODBUS exception 5 (acknowledge) as an accepted write', async () => {
+        // 0x86 = function 6 + 0x80
+        expect(await writeAnsweredWith(() => Buffer.from([1, 0x86, 5]))).to.equal(undefined);
+    });
+
+    it('rejects a register write on every other MODBUS exception', async () => {
+        for (const code of [1, 2, 3, 4, 6]) {
+            const err = await writeAnsweredWith(() => Buffer.from([1, 0x86, code]));
+            expect(err, `code ${code}`).to.be.instanceOf(ModbusError);
+            expect((err as ModbusError).code).to.equal(code);
+        }
+    });
+
     it('refuses a frame longer than the transport accepts', async () => {
         const h = await connected();
         // A function-3 request is always 8 bytes: address, code, start, quantity,

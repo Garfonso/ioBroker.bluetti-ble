@@ -611,12 +611,13 @@ class BluettiBle extends utils.Adapter {
                     const address = num(msg.address);
                     const value = num(msg.value);
                     try {
-                        await this.client.perform(new WriteSingleRegister(address, value));
+                        await this.client.writeRegister(address, value);
                     } catch (err) {
-                        // Exception 5 (acknowledge) means the write was accepted.
-                        if (!(err instanceof ModbusError)) {
-                            throw err;
+                        if (err instanceof ModbusError) {
+                            respond({ error: `the device rejected the write (${err.message})`, address, value });
+                            break;
                         }
+                        throw err;
                     }
                     respond({ ok: true, address, value });
                     break;

@@ -1,3 +1,4 @@
+import { WriteSingleRegister } from './commands';
 import type { DeviceCommand } from './commands';
 import type { AdapterTimers, BleTransport, ClientLogger } from './transport';
 import { EncryptedConnection, PassthroughConnection } from './v2/connection';
@@ -7,6 +8,8 @@ const RESPONSE_TIMEOUT_MS = 5000;
 const HANDSHAKE_TIMEOUT_MS = 15000;
 const MAX_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 200;
+/** MODBUS exception 5: the device accepted the request and needs time for it. */
+const MODBUS_ACKNOWLEDGE = 5;
 
 export type { AdapterTimers, BleTransport, ClientLogger } from './transport';
 
@@ -138,6 +141,23 @@ export class BluetoothClient {
             this.queue.push(task);
             this.runNext();
         });
+    }
+
+    /**
+     * Write a single register. Resolves once the device accepted the value, also
+     * if it did so with an "acknowledge" exception, and rejects if it refused.
+     *
+     * @param address
+     * @param value
+     */
+    async writeRegister(address: number, value: number): Promise<void> {
+        try {
+            await this.perform(new WriteSingleRegister(address, value));
+        } catch (err) {
+            if (!(err instanceof ModbusError && err.acknowledged)) {
+                throw err;
+            }
+        }
     }
 
     /** Run a single command, retrying transient failures up to MAX_ATTEMPTS times. */
@@ -287,6 +307,11 @@ export class ModbusError extends Error {
     constructor(readonly code: number) {
         super(`MODBUS exception ${code}`);
         this.name = 'ModbusError';
+    }
+
+    /** Whether the device took the request after all; every other code is a refusal. */
+    get acknowledged(): boolean {
+        return this.code === MODBUS_ACKNOWLEDGE;
     }
 }
 

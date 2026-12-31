@@ -24,8 +24,9 @@ Commands (sendTo bluetti-ble.0):
   (number); answer {address, quantity, values: [raw unsigned 16 bit numbers]}
 - scanRange {start, end?}: reads all registers from start to end (numbers, end default start) and leaves out the ones
   the device refuses; answer {start, end, registers: {<address>: value}}; slow for large ranges
-- writeRegister {address, value}: writes one raw register (numbers); answer {ok: true, address, value} means that the
-  device answered, not that it took the value: check with readRegisters; refused in read-only mode
+- writeRegister {address, value}: writes one raw register (numbers); answer {ok: true, address, value} if the device
+  accepted it, {error, address, value} if it rejected it. The device may need a moment to apply the value: check with
+  readRegisters. Refused in read-only mode
 - listControllers: for the settings, not for agents
 Failure: {error: text}, e.g. "not connected to a device".
 

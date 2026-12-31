@@ -199,6 +199,7 @@ connected device.
 * (Garfonso/Claude) a pack reading with an implausible pack number no longer creates a `packs.<n>` channel for a pack the device cannot have
 * (Garfonso/Claude) added the message `help`: a description of all messages for AI agents (e.g. pi-agent) and script authors, declared with `common.supportedMessages.help`
 * (Garfonso/Claude) the debug message about a retried command now names the registers and how much of the reply arrived
+* (Garfonso/Claude) the message `writeRegister` now answers with an `error` when the device rejects the write; before, it answered `ok: true` for every rejection
 * (Garfonso/Claude) removed an unused translation key from the settings dialog
 
 ### 0.2.4 (2026-12-14)
