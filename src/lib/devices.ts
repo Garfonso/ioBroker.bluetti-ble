@@ -60,6 +60,25 @@ export interface DeviceDefinition {
  * @param device the device definition whose struct is inspected
  * @param cmds the polling commands to check the field addresses against
  */
+/**
+ * Decide which channel a pack reading belongs to.
+ *
+ * Packs report their own number, so a single pack sitting in any slot lands in
+ * the right channel. The value is only trusted inside the range the profile
+ * allows: a faulty reading would otherwise create channels for packs that cannot
+ * exist, and nothing ever removes them again.
+ *
+ * @param reported value of the pack_num register in the reading
+ * @param requested the pack this poll selected
+ * @param max how many packs the device profile allows
+ */
+export function resolvePackIndex(reported: FieldValue | undefined, requested: number, max: number): number {
+    if (typeof reported !== 'number' || !Number.isInteger(reported) || reported < 1 || reported > max) {
+        return requested;
+    }
+    return reported;
+}
+
 export function coveredNames(device: DeviceDefinition, cmds: ReadHoldingRegisters[]): Map<string, DeviceField> {
     const map = new Map<string, DeviceField>();
     const bpa = device.struct.bytesPerAddress;

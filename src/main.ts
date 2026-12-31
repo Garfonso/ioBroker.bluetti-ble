@@ -7,7 +7,7 @@ import { ReadHoldingRegisters, WriteSingleRegister } from './lib/commands';
 import type { DeviceField, FieldValue } from './lib/fields';
 import { stateMeta } from './lib/stateroles';
 import { BluetoothClient, ModbusError } from './lib/bluetoothClient';
-import { buildDevice, coveredNames, detectFromName, SUPPORTED_TYPES } from './lib/devices';
+import { buildDevice, coveredNames, detectFromName, resolvePackIndex, SUPPORTED_TYPES } from './lib/devices';
 import type { DeviceDefinition } from './lib/devices';
 
 // Bounds mirror admin/jsonConfig.json (min/max of the pollInterval field).
@@ -296,8 +296,18 @@ class BluettiBle extends utils.Adapter {
                 }
 
                 // Label by the pack number the device actually reported, so a
-                // single pack in any slot lands in the right channel.
-                const idx = typeof parsed.pack_num === 'number' && parsed.pack_num > 0 ? parsed.pack_num : pack;
+                // single pack in any slot lands in the right channel. A reading
+                // outside the profile's range is not trusted: it would create
+                // channels for packs that cannot exist, and there is no code
+                // path that removes them again (repository review, 2026-12-28).
+                const max = this.device.packNumMax;
+                const idx = resolvePackIndex(parsed.pack_num, pack, max);
+                if (typeof parsed.pack_num === 'number' && parsed.pack_num > max) {
+                    this.log.debug(
+                        `Pack ${pack} reported pack number ${parsed.pack_num}, above the ${max} pack(s) ` +
+                            `this device can have - filing the reading under ${pack}`,
+                    );
+                }
                 if (written.has(idx)) {
                     continue;
                 }
