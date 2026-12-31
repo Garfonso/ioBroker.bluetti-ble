@@ -154,7 +154,12 @@ export class BluetoothClient {
                 if (!lastError.retryable || attempt === MAX_ATTEMPTS) {
                     throw lastError;
                 }
-                this.log.debug(`Command failed (${lastError.message}), attempt ${attempt}/${MAX_ATTEMPTS}`);
+                // The byte count tells a reply that never came from one that
+                // lost a part on the way.
+                this.log.debug(
+                    `Command failed (${lastError.message}), attempt ${attempt}/${MAX_ATTEMPTS}: ` +
+                        `${command.describe()}, received ${this.notifyBuffer.length}/${command.responseSize()} bytes`,
+                );
                 await this.delayMs(RETRY_DELAY_MS);
             }
         }

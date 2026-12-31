@@ -26,6 +26,9 @@ export abstract class DeviceCommand {
     /** Expected total response size in bytes (used to know when a response is complete). */
     abstract responseSize(): number;
 
+    /** Short form for the log, so a failing command can be told from the others. */
+    abstract describe(): string;
+
     isExceptionResponse(response: Buffer): boolean {
         return response.length >= 2 && response[1] === this.functionCode + 0x80;
     }
@@ -65,6 +68,10 @@ export class ReadHoldingRegisters extends DeviceCommand {
         return 2 * this.quantity + 5;
     }
 
+    describe(): string {
+        return `read ${this.startingAddress}+${this.quantity}`;
+    }
+
     parseResponse(response: Buffer): Buffer {
         return response.subarray(3, response.length - 2);
     }
@@ -84,6 +91,10 @@ export class WriteSingleRegister extends DeviceCommand {
 
     responseSize(): number {
         return 8;
+    }
+
+    describe(): string {
+        return `write ${this.address}=${this.value}`;
     }
 
     parseResponse(response: Buffer): Buffer {

@@ -126,13 +126,13 @@ interface Harness {
     disconnects: number;
 }
 
-async function connected(): Promise<Harness> {
+async function connected(log: ClientLogger = silentLog): Promise<Harness> {
     const transport = new FakeTransport();
     const timers = new FakeTimers();
     const state = { disconnects: 0 };
     const client = new BluetoothClient(
         'aa:bb:cc:dd:ee:ff',
-        silentLog,
+        log,
         () => {
             state.disconnects++;
         },
@@ -199,6 +199,29 @@ describe('BluetoothClient over a transport', () => {
         expect(h.transport.writes, 'command was sent again').to.have.lengthOf(2);
         h.transport.emit(readResponse([0x0007]));
         expect((await result).readUInt16BE(0)).to.equal(7);
+    });
+
+    it('logs which command timed out and how much of the reply arrived', async () => {
+        const lines: string[] = [];
+        const h = await connected({ ...silentLog, debug: msg => void lines.push(msg) });
+
+        const result = h.client.perform(new ReadHoldingRegisters(3001, 61));
+        await Promise.resolve();
+        await Promise.resolve();
+        const reply = readResponse(new Array<number>(61).fill(0));
+        h.transport.emit(reply.subarray(0, 20));
+
+        h.timers.advance(5000);
+        await Promise.resolve();
+        h.timers.advance(200);
+        await Promise.resolve();
+        await Promise.resolve();
+        h.transport.emit(reply);
+        await result;
+
+        expect(lines).to.deep.equal([
+            'Command failed (response timeout), attempt 1/5: read 3001+61, received 20/127 bytes',
+        ]);
     });
 
     it('does not retry a MODBUS exception response', async () => {
