@@ -13,6 +13,24 @@
 - Use [Conventional Commits](https://www.conventionalcommits.org/) style subjects
   (`feat:`, `fix:`, `refactor:`, `docs:`, `test:`, `chore:`).
 
+## Admin UI
+
+- **Validate `admin/jsonConfig.json` against the official schema** after changing
+  it. Nothing in `npm run test:package` checks it, so a wrong `type` or a
+  misspelled property is otherwise only visible in the browser:
+  ```bash
+  curl -sfLO https://raw.githubusercontent.com/ioBroker/ioBroker.admin/master/packages/jsonConfig/schemas/jsonConfig.json
+  npx -y ajv-cli@5 validate -s jsonConfig.json -d admin/jsonConfig.json --strict=false
+  ```
+  The schema sets `additionalProperties: false` per item type, so it catches
+  unknown keys as well as unknown types - verified by feeding it a deliberately
+  broken copy.
+
+  Every label and help text needs an entry in **all 11** `admin/i18n/*.json`
+  files, and no value may be identical to the English one: the repository check
+  reads that as an untranslated copy. Where a word is genuinely the same in that
+  language, reword it (nl "Rechtstreeks", fr "Liaison directe").
+
 ## Releasing
 
 - Run the ioBroker repo checker periodically and **before every release**; fix
