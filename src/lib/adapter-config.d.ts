@@ -4,6 +4,19 @@
 declare global {
     namespace ioBroker {
         interface AdapterConfig {
+            /**
+             * How the device is reached: "direct" for a Bluetooth controller of
+             * this host (BlueZ over D-Bus), "gateway" to let the ble-gateway
+             * adapter own the controller and proxy GATT for us.
+             */
+            connectionMode: string;
+            /** Gateway instance in "gateway" mode, e.g. "ble-gateway.0". */
+            gatewayInstance: string;
+            /**
+             * Bluetooth controller to use in "direct" mode, e.g. "hci1". Empty
+             * takes the first one BlueZ reports.
+             */
+            controller: string;
             /** Bluetooth MAC address of the device, e.g. "AA:BB:CC:DD:EE:FF". */
             macAddress: string;
             /** Device type, or "auto" to detect from the advertised BLE name. */

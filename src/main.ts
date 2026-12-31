@@ -7,9 +7,12 @@ import { ReadHoldingRegisters, WriteSingleRegister } from './lib/commands';
 import type { DeviceField, FieldValue } from './lib/fields';
 import { stateMeta } from './lib/stateroles';
 import { BluetoothClient, ModbusError } from './lib/bluetoothClient';
+import { BleGatewayClient } from './lib/ble-gateway-client';
 import { BlueZTransport } from './lib/bluezTransport';
 import { buildDevice, coveredNames, detectFromName, resolvePackIndex, SUPPORTED_TYPES } from './lib/devices';
 import type { DeviceDefinition } from './lib/devices';
+import { GatewayTransport } from './lib/gatewayTransport';
+import type { BleTransport } from './lib/transport';
 
 // Bounds mirror admin/jsonConfig.json (min/max of the pollInterval field).
 const POLL_INTERVAL_MIN = 2;
@@ -25,6 +28,8 @@ const POLL_FAILURES_BEFORE_DISCONNECT = 3;
 
 class BluettiBle extends utils.Adapter {
     private client?: BluetoothClient;
+    /** Set in gateway mode only; owns the link to the ble-gateway instance. */
+    private ble?: BleGatewayClient;
     private device?: DeviceDefinition;
     private pollTimer?: ioBroker.Timeout;
     private reconnectTimer?: ioBroker.Timeout;
@@ -68,8 +73,36 @@ class BluettiBle extends utils.Adapter {
             this.config.pollInterval = POLL_INTERVAL_MAX;
         }
 
+        if (this.gatewayMode) {
+            const instance = (this.config.gatewayInstance || 'ble-gateway.0').trim();
+            this.log.info(`Using the Bluetooth controller of ${instance}`);
+            this.ble = new BleGatewayClient(this, instance);
+        }
+
         this.subscribeStates('*');
         await this.connectLoop(mac);
+    }
+
+    /** Whether the ble-gateway adapter owns the controller instead of us. */
+    private get gatewayMode(): boolean {
+        return (this.config.connectionMode || 'direct') === 'gateway';
+    }
+
+    /**
+     * The byte pipe to the device, either a controller of this host or the one
+     * the gateway holds. Everything above it is identical.
+     *
+     * @param mac
+     */
+    private buildTransport(mac: string): BleTransport {
+        const timers = {
+            setTimeout: (cb: () => void, ms: number) => this.setTimeout(cb, ms),
+            clearTimeout: (handle: ioBroker.Timeout | undefined) => this.clearTimeout(handle),
+        };
+        if (this.ble) {
+            return new GatewayTransport(mac, this.log, this.ble, timers);
+        }
+        return new BlueZTransport(mac, this.log, (this.config.controller || '').trim() || undefined);
     }
 
     /**
@@ -81,7 +114,7 @@ class BluettiBle extends utils.Adapter {
         if (this.stopping) {
             return;
         }
-        const transport = new BlueZTransport(mac, this.log);
+        const transport = this.buildTransport(mac);
         this.client = new BluetoothClient(
             mac,
             this.log,
@@ -428,6 +461,11 @@ class BluettiBle extends utils.Adapter {
     // --- Controls -------------------------------------------------------------
 
     private async onStateChange(id: string, state: ioBroker.State | null | undefined): Promise<void> {
+        // First: the gateway client watches its instance's `alive` state to
+        // notice a restart. That state is acked and foreign, so it would not
+        // survive the guards below.
+        this.ble?.handleStateChange(id, state);
+
         if (!state || state.ack || !this.device || !this.client?.connected) {
             return;
         }
@@ -472,12 +510,39 @@ class BluettiBle extends utils.Adapter {
      *
      * @param obj
      */
+    /**
+     * Options for the controller field of the settings dialog. Asked for by
+     * jsonConfig's selectSendTo, so the shape is fixed: an array of
+     * `{ value, label }`.
+     *
+     * The field is hidden in gateway mode, but answer anyway rather than
+     * leaving the dialog waiting if it ever asks.
+     */
+    private async listControllers(): Promise<Array<Record<string, unknown>>> {
+        const options: Array<Record<string, unknown>> = [{ value: '', label: 'Automatic (first controller)' }];
+        for (const name of await BlueZTransport.listControllers()) {
+            options.push({ value: name, label: name });
+        }
+        return options;
+    }
+
     private async onMessage(obj: ioBroker.Message): Promise<void> {
-        const respond = (payload: Record<string, unknown>): void => {
+        const respond = (payload: Record<string, unknown> | Array<Record<string, unknown>>): void => {
             if (obj.callback) {
                 this.sendTo(obj.from, obj.command, payload, obj.callback);
             }
         };
+        // First: gattNotify and gattDisconnected arrive as messages and must
+        // reach the gateway client even while we are still connecting.
+        if (this.ble?.handleMessage(obj)) {
+            return;
+        }
+        // The settings dialog asks before there is a device, so answer this one
+        // outside the "connected" guard.
+        if (obj.command === 'listControllers') {
+            respond(await this.listControllers());
+            return;
+        }
         if (!this.client?.connected) {
             respond({ error: 'not connected to a device' });
             return;
@@ -575,10 +640,19 @@ class BluettiBle extends utils.Adapter {
                 /* ignore */
             }
         };
+        // Closing the gateway client drops the GATT connection on the gateway
+        // side too, so it runs after our own disconnect.
+        const closeGateway = (): void => {
+            if (this.ble) {
+                this.ble.destroy().then(done, done);
+            } else {
+                done();
+            }
+        };
         if (this.client) {
-            this.client.disconnect().then(done, done);
+            this.client.disconnect().then(closeGateway, closeGateway);
         } else {
-            done();
+            closeGateway();
         }
     }
 }

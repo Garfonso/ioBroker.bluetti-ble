@@ -76,18 +76,25 @@ If the handshake completes (`Encrypted handshake complete` in the log), use the
 
 - **Node.js 22** or newer, **js-controller 6.0.11** or newer and **admin 7.8.23**
   or newer (the configuration uses JSON config).
-- Linux host with **BlueZ** (the standard Linux Bluetooth stack). The adapter
-  uses [`node-ble`](https://github.com/chrvadala/node-ble), which talks to BlueZ
-  over D-Bus — it does **not** grab the HCI adapter exclusively, so it coexists
-  with other BLE adapters and the system Bluetooth stack.
-- The user running ioBroker needs D-Bus permission to use BlueZ. If you get
-  permission errors, add a D-Bus policy for the `iobroker` user (see the
-  [node-ble setup notes](https://github.com/chrvadala/node-ble#provide-permissions)).
+- A Bluetooth Low Energy connection to the device, in one of two ways (see
+  [Connection](#connection)):
+  - **Direct:** a Linux host with **BlueZ** (the standard Linux Bluetooth stack).
+    The adapter uses [`node-ble`](https://github.com/chrvadala/node-ble), which
+    talks to BlueZ over D-Bus — it does **not** grab the HCI adapter exclusively,
+    so it coexists with other BLE adapters and the system Bluetooth stack. The
+    user running ioBroker needs D-Bus permission to use BlueZ; on permission
+    errors add a D-Bus policy for the `iobroker` user (see the
+    [node-ble setup notes](https://github.com/chrvadala/node-ble#provide-permissions)).
+  - **Through the ble-gateway adapter:** no BlueZ access of its own, and the host
+    does not even have to be the one with the Bluetooth controller.
 
 ### Configuration
 
 | Setting | Description |
 |---------|-------------|
+| Connection | `Direct (BlueZ)` (default) or `Through the ble-gateway adapter` - see below. |
+| ble-gateway instance | Which gateway instance to use, in gateway mode. |
+| Bluetooth controller | Which controller to use in direct mode; automatic takes the first one BlueZ reports. |
 | MAC address | Bluetooth MAC of the device, e.g. `AA:BB:CC:DD:EE:FF`. |
 | Device type | `auto` detects from the advertised BLE name, or pick the model manually. |
 | Polling interval | Seconds between reads (default 10). |
@@ -98,6 +105,32 @@ If the handshake completes (`Encrypted handshake complete` in the log), use the
 States that map to writable MODBUS registers (e.g. `ac_output_on`,
 `dc_output_on`, `ups_mode`) are created with write access; setting them sends a
 `WriteSingleRegister` command to the device.
+
+#### Connection
+
+A Bluetooth controller can only hold a handful of links at once, and some
+adapters take one over entirely. Two modes avoid fighting over it:
+
+**Direct (default).** This instance opens the controller itself through BlueZ.
+One instance handles one device, so several Bluetti units mean several
+instances, each with its own link on the same controller. If the host has more
+than one controller, pick which one to use — useful when another adapter already
+has the first one.
+
+**Through the [ble-gateway](https://github.com/ioBroker/ioBroker.ble-gateway)
+adapter.** The gateway owns the controller and proxies the connection, so
+several BLE adapters share one radio — and the controller does not have to sit
+on this host at all: the gateway can reach the device through a remote radio.
+Install and configure a `ble-gateway` instance first, then select it here. This
+adapter then needs no BlueZ access of its own and announces no controller.
+
+Which one to pick: if `bluetti-ble` is the only BLE adapter on the host, direct
+mode is one moving part less. As soon as other BLE adapters compete for the
+radio, or the device is out of range of this host, use the gateway.
+
+Everything above the link — the MODBUS framing, the polling, the device profiles
+and the encrypted v2 handshake — is the same in both modes, so switching is just
+a setting.
 
 #### Read-only / safe mode
 

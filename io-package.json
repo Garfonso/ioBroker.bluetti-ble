@@ -155,6 +155,9 @@
     ]
   },
   "native": {
+    "connectionMode": "direct",
+    "gatewayInstance": "ble-gateway.0",
+    "controller": "",
     "macAddress": "",
     "deviceType": "auto",
     "pollInterval": 10,

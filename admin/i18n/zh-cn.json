@@ -1,4 +1,13 @@
 {
+	"Connection": "连接方式",
+	"Direct mode occupies a Bluetooth controller of this host; through the gateway several adapters share one": "直连模式会占用本主机的一个蓝牙控制器；通过网关则由多个适配器共用一个",
+	"Direct (BlueZ)": "直连 (BlueZ)",
+	"Through the ble-gateway adapter": "通过 ble-gateway 适配器",
+	"ble-gateway instance": "ble-gateway 实例",
+	"The gateway instance that holds the Bluetooth controller": "占用蓝牙控制器的网关实例",
+	"Bluetooth controller": "蓝牙控制器",
+	"Leave on automatic to take the first controller BlueZ reports": "保持自动以使用 BlueZ 报告的第一个控制器",
+	"Automatic (first controller)": "自动（第一个控制器）",
 	"MAC address": "MAC 地址",
 	"Bluetooth MAC address of the device, e.g. AA:BB:CC:DD:EE:FF": "设备的蓝牙 MAC 地址，例如 AA:BB:CC:DD:EE:FF",
 	"Device type": "设备类型",

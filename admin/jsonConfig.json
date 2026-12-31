@@ -2,6 +2,48 @@
 	"i18n": true,
 	"type": "panel",
 	"items": {
+		"connectionMode": {
+			"type": "select",
+			"label": "Connection",
+			"help": "Direct mode occupies a Bluetooth controller of this host; through the gateway several adapters share one",
+			"options": [
+				{ "label": "Direct (BlueZ)", "value": "direct" },
+				{ "label": "Through the ble-gateway adapter", "value": "gateway" }
+			],
+			"newLine": true,
+			"xs": 12,
+			"sm": 12,
+			"md": 6,
+			"lg": 4,
+			"xl": 4
+		},
+		"gatewayInstance": {
+			"type": "instance",
+			"adapter": "ble-gateway",
+			"label": "ble-gateway instance",
+			"help": "The gateway instance that holds the Bluetooth controller",
+			"hidden": "data.connectionMode !== 'gateway'",
+			"newLine": true,
+			"xs": 12,
+			"sm": 12,
+			"md": 6,
+			"lg": 4,
+			"xl": 4
+		},
+		"controller": {
+			"type": "selectSendTo",
+			"command": "listControllers",
+			"manual": true,
+			"label": "Bluetooth controller",
+			"help": "Leave on automatic to take the first controller BlueZ reports",
+			"hidden": "data.connectionMode === 'gateway'",
+			"newLine": true,
+			"xs": 12,
+			"sm": 12,
+			"md": 6,
+			"lg": 4,
+			"xl": 4
+		},
 		"macAddress": {
 			"type": "text",
 			"label": "MAC address",

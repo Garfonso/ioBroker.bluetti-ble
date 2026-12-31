@@ -1,4 +1,13 @@
 {
+	"Connection": "З'єднання",
+	"Direct mode occupies a Bluetooth controller of this host; through the gateway several adapters share one": "Прямий режим займає Bluetooth-контролер цього хоста; через шлюз кілька адаптерів використовують один",
+	"Direct (BlueZ)": "Напряму (BlueZ)",
+	"Through the ble-gateway adapter": "Через адаптер ble-gateway",
+	"ble-gateway instance": "Екземпляр ble-gateway",
+	"The gateway instance that holds the Bluetooth controller": "Екземпляр шлюзу, який займає Bluetooth-контролер",
+	"Bluetooth controller": "Bluetooth-контролер",
+	"Leave on automatic to take the first controller BlueZ reports": "Залиште автоматично, щоб узяти перший контролер, про який повідомляє BlueZ",
+	"Automatic (first controller)": "Автоматично (перший контролер)",
 	"MAC address": "MAC-адреса",
 	"Bluetooth MAC address of the device, e.g. AA:BB:CC:DD:EE:FF": "Bluetooth MAC-адреса пристрою, напр. AA:BB:CC:DD:EE:FF",
 	"Device type": "Тип пристрою",

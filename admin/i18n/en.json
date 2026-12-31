@@ -1,4 +1,13 @@
 {
+	"Connection": "Connection",
+	"Direct mode occupies a Bluetooth controller of this host; through the gateway several adapters share one": "Direct mode occupies a Bluetooth controller of this host; through the gateway several adapters share one",
+	"Direct (BlueZ)": "Direct (BlueZ)",
+	"Through the ble-gateway adapter": "Through the ble-gateway adapter",
+	"ble-gateway instance": "ble-gateway instance",
+	"The gateway instance that holds the Bluetooth controller": "The gateway instance that holds the Bluetooth controller",
+	"Bluetooth controller": "Bluetooth controller",
+	"Leave on automatic to take the first controller BlueZ reports": "Leave on automatic to take the first controller BlueZ reports",
+	"Automatic (first controller)": "Automatic (first controller)",
 	"MAC address": "MAC address",
 	"Bluetooth MAC address of the device, e.g. AA:BB:CC:DD:EE:FF": "Bluetooth MAC address of the device, e.g. AA:BB:CC:DD:EE:FF",
 	"Device type": "Device type",

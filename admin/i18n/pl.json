@@ -1,4 +1,13 @@
 {
+	"Connection": "Połączenie",
+	"Direct mode occupies a Bluetooth controller of this host; through the gateway several adapters share one": "Tryb bezpośredni zajmuje kontroler Bluetooth tego hosta; przez bramę kilka adapterów współdzieli jeden",
+	"Direct (BlueZ)": "Bezpośrednio (BlueZ)",
+	"Through the ble-gateway adapter": "Przez adapter ble-gateway",
+	"ble-gateway instance": "Instancja ble-gateway",
+	"The gateway instance that holds the Bluetooth controller": "Instancja bramy, która zajmuje kontroler Bluetooth",
+	"Bluetooth controller": "Kontroler Bluetooth",
+	"Leave on automatic to take the first controller BlueZ reports": "Pozostaw na automatycznie, aby użyć pierwszego kontrolera zgłoszonego przez BlueZ",
+	"Automatic (first controller)": "Automatycznie (pierwszy kontroler)",
 	"MAC address": "Adres MAC",
 	"Bluetooth MAC address of the device, e.g. AA:BB:CC:DD:EE:FF": "Adres MAC Bluetooth urządzenia, np. AA:BB:CC:DD:EE:FF",
 	"Device type": "Typ urządzenia",
