@@ -184,6 +184,14 @@ setting before it gets a named state.
 	Placeholder for the next version (at the beginning of the line):
 	### **WORK IN PROGRESS**
 -->
+### **WORK IN PROGRESS**
+* (Garfonso/Claude) the device can now be reached through the [ble-gateway](https://github.com/ioBroker/ioBroker.ble-gateway) adapter instead of a Bluetooth controller of this host, so several BLE adapters share one radio - and the radio does not even have to sit on this host. The new "Connection" setting switches between both; direct mode stays the default and is unchanged
+* (Garfonso/Claude) direct mode can be pointed at a specific Bluetooth controller, which matters when another adapter already holds the first one
+* (Garfonso/Claude) with js-controller 8 the adapter announces the Bluetooth controller it occupies, warns when another instance announced the same one, and marks those in the controller list of the settings
+* (Garfonso/Claude) `bluetooth_connected` is no longer a writable switch. It reports whether a Bluetooth client is connected - which is the adapter itself - and was only writable because the whole register block is marked writable
+* (Garfonso/Claude) a pack reading with an implausible pack number no longer creates a `packs.<n>` channel for a pack the device cannot have
+* (Garfonso/Claude) removed an unused translation key from the settings dialog
+
 ### 0.2.4 (2026-12-14)
 * (Garfonso/Claude) V2 and APEX 300 now get the `ac_output_on` and `dc_output_on` states. Their values were computed but thrown away, because no object existed for them - so the AC and DC output were missing both as a reading and as a switch
 * (Garfonso/Claude) the polling interval is now limited in code to the 2 to 3600 seconds the settings dialog offers, and a corrected value is logged
