@@ -12,7 +12,9 @@ import { BlueZTransport } from './lib/bluezTransport';
 import { buildDevice, coveredNames, detectFromName, resolvePackIndex, SUPPORTED_TYPES } from './lib/devices';
 import type { DeviceDefinition } from './lib/devices';
 import { GatewayTransport } from './lib/gatewayTransport';
+import { resolveController } from './lib/transport';
 import type { BleTransport } from './lib/transport';
+import { bluetoothControllerUsers, claimBluetoothController, usedBySuffix } from './lib/used-resources';
 
 // Bounds mirror admin/jsonConfig.json (min/max of the pollInterval field).
 const POLL_INTERVAL_MIN = 2;
@@ -77,6 +79,8 @@ class BluettiBle extends utils.Adapter {
             const instance = (this.config.gatewayInstance || 'ble-gateway.0').trim();
             this.log.info(`Using the Bluetooth controller of ${instance}`);
             this.ble = new BleGatewayClient(this, instance);
+        } else {
+            await this.announceController();
         }
 
         this.subscribeStates('*');
@@ -511,6 +515,30 @@ class BluettiBle extends utils.Adapter {
      * @param obj
      */
     /**
+     * Tell the host which Bluetooth controller this instance occupies, so other
+     * adapters leave it alone - bluetooth-player streaming audio on the same
+     * radio would disturb our link, and the other way round. Also warns when
+     * another instance announced the same controller.
+     *
+     * Direct mode only: in gateway mode the gateway holds the controller and
+     * announces it itself. Does nothing without js-controller 8.
+     */
+    private async announceController(): Promise<void> {
+        const available = await BlueZTransport.listControllers();
+        // The same rule the transport opens the controller by: announcing one
+        // and opening another would mislead every other adapter on the host.
+        // undefined means the requested controller is not there, which connect()
+        // reports with a proper message.
+        const name = resolveController((this.config.controller || '').trim() || undefined, available);
+        const id = /^hci(\d+)$/.exec(name ?? '')?.[1];
+        if (id === undefined) {
+            this.log.debug(`Not announcing a Bluetooth controller: "${name ?? ''}" is not an hciN name`);
+            return;
+        }
+        await claimBluetoothController(this, Number(id));
+    }
+
+    /**
      * Options for the controller field of the settings dialog. Asked for by
      * jsonConfig's selectSendTo, so the shape is fixed: an array of
      * `{ value, label }`.
@@ -520,8 +548,11 @@ class BluettiBle extends utils.Adapter {
      */
     private async listControllers(): Promise<Array<Record<string, unknown>>> {
         const options: Array<Record<string, unknown>> = [{ value: '', label: 'Automatic (first controller)' }];
+        const users = await bluetoothControllerUsers(this);
         for (const name of await BlueZTransport.listControllers()) {
-            options.push({ value: name, label: name });
+            // Mark the ones another instance announced, so a user with two
+            // controllers can see which one to avoid.
+            options.push({ value: name, label: `${name}${usedBySuffix(users, name)}` });
         }
         return options;
     }

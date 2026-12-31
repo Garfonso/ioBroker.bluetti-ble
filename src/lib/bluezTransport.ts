@@ -1,6 +1,7 @@
 import { createBluetooth } from 'node-ble';
 import type { Adapter, Device, GattCharacteristic } from 'node-ble';
 import type { EventEmitter } from 'node:events';
+import { resolveController } from './transport';
 import type { BleTransport, ClientLogger } from './transport';
 
 const SERVICE_UUID = '0000ff00-0000-1000-8000-00805f9b34fb';
@@ -62,12 +63,13 @@ export class BlueZTransport implements BleTransport {
         if (!available.length) {
             throw new Error('No Bluetooth controller found');
         }
-        if (this.requestedController && !available.includes(this.requestedController)) {
+        const chosen = resolveController(this.requestedController, available);
+        if (!chosen) {
             throw new Error(
                 `Bluetooth controller ${this.requestedController} not found. Available: ${available.join(', ')}`,
             );
         }
-        this.controller = this.requestedController ?? available[0];
+        this.controller = chosen;
         this.adapter = await bluetooth.getAdapter(this.controller);
 
         if (!(await this.adapter.isPowered())) {

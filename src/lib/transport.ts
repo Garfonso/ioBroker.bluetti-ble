@@ -1,3 +1,22 @@
+/**
+ * Pick the Bluetooth controller to use.
+ *
+ * Used both to open the controller and to announce it to the host's registry of
+ * used resources, which have to agree - announcing one and opening another would
+ * tell every other adapter the wrong thing.
+ *
+ * @param requested the controller from the settings, empty for automatic
+ * @param available the controllers BlueZ reports, in its own order
+ * @returns the controller to use, or undefined when the requested one is not
+ * there and when there is none at all
+ */
+export function resolveController(requested: string | undefined, available: string[]): string | undefined {
+    if (requested) {
+        return available.includes(requested) ? requested : undefined;
+    }
+    return available[0];
+}
+
 export interface ClientLogger {
     debug(msg: string): void;
     info(msg: string): void;

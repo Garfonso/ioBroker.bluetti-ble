@@ -139,6 +139,7 @@
       "linux"
     ],
     "connectionType": "local",
+    "declareUsedResources": true,
     "dataSource": "poll",
     "adminUI": {
       "config": "json"

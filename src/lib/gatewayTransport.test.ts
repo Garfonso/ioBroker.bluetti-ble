@@ -1,6 +1,7 @@
 import { expect } from 'chai';
 import type { BleGatewayClient, BleGatewayFilter, BleGatewayPacket } from './ble-gateway-client';
 import { GatewayTransport } from './gatewayTransport';
+import { resolveController } from './transport';
 import type { AdapterTimers, ClientLogger } from './transport';
 
 /*
@@ -327,5 +328,31 @@ describe('GatewayTransport', () => {
             () => expect.fail('should have rejected'),
             (err: Error) => expect(err.message).to.equal('ble-gateway.0 is not running'),
         );
+    });
+});
+
+describe('resolveController', () => {
+    /*
+     * The adapter opens a controller and announces the same one to the host's
+     * registry of used resources. Both go through this, so they cannot drift
+     * apart and tell other adapters the wrong thing.
+     */
+    it('takes the first controller BlueZ reports when none is configured', () => {
+        expect(resolveController(undefined, ['hci0', 'hci1'])).to.equal('hci0');
+        expect(resolveController('', ['hci1', 'hci0'])).to.equal('hci1', 'BlueZ order wins, not a sorted one');
+    });
+
+    it('takes the configured controller when it exists', () => {
+        expect(resolveController('hci1', ['hci0', 'hci1'])).to.equal('hci1');
+    });
+
+    it('picks none when the configured controller is missing', () => {
+        // connect() turns this into a message naming what is available.
+        expect(resolveController('hci3', ['hci0', 'hci1'])).to.equal(undefined);
+    });
+
+    it('picks none when the host has no controller at all', () => {
+        expect(resolveController(undefined, [])).to.equal(undefined);
+        expect(resolveController('hci0', [])).to.equal(undefined);
     });
 });

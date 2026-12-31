@@ -115,7 +115,10 @@ adapters take one over entirely. Two modes avoid fighting over it:
 One instance handles one device, so several Bluetti units mean several
 instances, each with its own link on the same controller. If the host has more
 than one controller, pick which one to use — useful when another adapter already
-has the first one.
+has the first one. With js-controller 8 the choice is announced to the host's
+registry of used resources, so other adapters leave that radio alone - and the
+adapter warns when another instance already announced the same one, which the
+controller list in the settings also marks.
 
 **Through the [ble-gateway](https://github.com/ioBroker/ioBroker.ble-gateway)
 adapter.** The gateway owns the controller and proxies the connection, so
