@@ -219,6 +219,11 @@ const buildAcEp = (opts: AcEpOptions): DeviceDefinition => {
     s.addEnum('auto_sleep_mode', 3061, AutoSleepMode);
 
     s.markWritable([[3000, 3062]]);
+    // 3036 reports whether a Bluetooth client is connected - which is us. It is
+    // only writable because bluetti_mqtt marks the whole 3000..3062 block, not
+    // because writing it does anything useful; at worst it drops our own link.
+    // Raised by the repository review of 2026-12-28.
+    s.markReadOnly(['bluetooth_connected']);
     return {
         type: opts.type,
         packNumMax: opts.packNumMax,

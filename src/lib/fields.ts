@@ -309,6 +309,22 @@ export class DeviceStruct {
     }
 
     /**
+     * Take the writable flag off named fields again. The writable ranges are
+     * broad - the device profiles inherit them from bluetti_mqtt, where a single
+     * range covers a whole register block - so a status register that happens to
+     * sit inside one has to be excluded by name.
+     *
+     * @param names
+     */
+    markReadOnly(names: string[]): void {
+        for (const f of this.fields) {
+            if (names.includes(f.name)) {
+                f.writable = false;
+            }
+        }
+    }
+
+    /**
      * Find the writable field for a given name (used to build setter commands).
      *
      * @param name

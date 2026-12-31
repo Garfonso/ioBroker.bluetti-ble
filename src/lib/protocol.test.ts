@@ -84,6 +84,22 @@ describe('new device profiles', () => {
         expect(d.struct.writableField('charging_mode')?.address).to.equal(2020);
     });
 
+    it('keeps bluetooth_connected read-only on every profile that has it', () => {
+        // The writable range 3000..3062 is inherited from bluetti_mqtt and happens
+        // to cover this status register. Writing it would at best do nothing and
+        // at worst drop the very link we are talking over.
+        let seen = 0;
+        for (const type of SUPPORTED_TYPES) {
+            const d = buildDevice(type);
+            if (!d?.struct.fields.some(f => f.name === 'bluetooth_connected')) {
+                continue;
+            }
+            seen++;
+            expect(d.struct.writableField('bluetooth_connected'), type).to.equal(undefined);
+        }
+        expect(seen, 'no profile exposes bluetooth_connected any more').to.be.greaterThan(0);
+    });
+
     it('marks unverified profiles as experimental (read-only in auto write mode)', () => {
         for (const type of ['AC180', 'AC2A', 'AC70', 'V2', 'APEX300']) {
             expect(buildDevice(type)!.experimental, type).to.equal(true);
