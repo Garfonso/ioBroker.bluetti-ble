@@ -83,18 +83,21 @@ export class BlueZTransport implements BleTransport {
         }
 
         this.log.debug(`Waiting for device ${this.address} on ${this.controller}...`);
-        this.device = await this.adapter.waitDevice(this.address.toUpperCase(), CONNECT_TIMEOUT_MS);
+        // A local reference, because losing the link clears the field, also
+        // while the steps below are still running.
+        const device = await this.adapter.waitDevice(this.address.toUpperCase(), CONNECT_TIMEOUT_MS);
+        this.device = device;
 
-        this.device.on('disconnect', () => this.handleDisconnect());
+        device.on('disconnect', () => this.handleDisconnect());
 
-        await this.device.connect();
+        await device.connect();
         if (startedDiscovery) {
             await this.stopDiscovery(this.adapter);
         }
-        this.name = await this.device.getName().catch(() => undefined);
+        this.name = await device.getName().catch(() => undefined);
         this.log.info(`Connected to ${this.address}${this.name ? ` (${this.name})` : ''}`);
 
-        const gatt = await this.device.gatt();
+        const gatt = await device.gatt();
         const service = await gatt.getPrimaryService(SERVICE_UUID);
         this.writeChar = await service.getCharacteristic(WRITE_UUID);
         this.notifyChar = await service.getCharacteristic(NOTIFY_UUID);
@@ -149,6 +152,7 @@ export class BlueZTransport implements BleTransport {
         } catch {
             /* ignore */
         }
+        this.destroyBluetooth = undefined;
         this.writeChar = undefined;
         this.notifyChar = undefined;
         this.device = undefined;
@@ -184,8 +188,11 @@ export class BlueZTransport implements BleTransport {
         if (this.closed) {
             return;
         }
+        // There is no link left to close, and on a broken bus the call would
+        // never return. What disconnect() still has to do is end the session.
         this.writeChar = undefined;
         this.notifyChar = undefined;
+        this.device = undefined;
         this.onDisconnect?.();
     }
 

@@ -433,6 +433,12 @@ describe('BluetoothClient over a transport', () => {
         expect(h.client.connected).to.equal(false);
     });
 
+    it('closes the transport when the link drops', async () => {
+        const h = await connected();
+        h.transport.drop();
+        expect(h.transport.disconnectCalls).to.equal(1);
+    });
+
     it('rejects the in-flight command when the link drops', async () => {
         const h = await connected();
 

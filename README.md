@@ -199,6 +199,7 @@ connected device.
 * (Garfonso/Claude) a pack reading with an implausible pack number no longer creates a `packs.<n>` channel for a pack the device cannot have
 * (Garfonso/Claude) added the message `help`: a description of all messages for AI agents (e.g. pi-agent) and script authors, declared with `common.supportedMessages.help`
 * (Garfonso/Claude) the debug message about a retried command now names the registers and how much of the reply arrived
+* (Garfonso/Claude) after a lost connection the adapter closes the old one before it reconnects. In direct mode, every loss left a D-Bus connection behind, and the next loss was reported once more for each of them
 * (Garfonso/Claude) direct mode stops the Bluetooth discovery once the device is connected. Before, the controller kept scanning next to the open connection for as long as the adapter ran
 * (Garfonso/Claude) replies that arrive shifted are now recognized. An AC300 sometimes holds back the last byte of a reply and sends it in front of the next one; that cost ten seconds each time and could fail a whole polling cycle. An incomplete reply is now also retried after one second instead of five
 * (Garfonso/Claude) the message `writeRegister` now answers with an `error` when the device rejects the write; before, it answered `ok: true` for every rejection

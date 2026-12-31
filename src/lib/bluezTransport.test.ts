@@ -15,8 +15,16 @@ interface FakeOptions {
     fail?: string[];
 }
 
-function fakeBluetooth(options: FakeOptions = {}): { calls: string[]; open: typeof createBluetooth } {
+interface FakeBluetooth {
+    calls: string[];
+    open: typeof createBluetooth;
+    /** Drop the link behind the transport's back. */
+    drop: () => void;
+}
+
+function fakeBluetooth(options: FakeOptions = {}): FakeBluetooth {
     const calls: string[] = [];
+    let onDisconnect: (() => void) | undefined;
     const record =
         <T>(name: string, result?: T) =>
         (): Promise<T | undefined> => {
@@ -24,7 +32,7 @@ function fakeBluetooth(options: FakeOptions = {}): { calls: string[]; open: type
             return options.fail?.includes(name) ? Promise.reject(new Error(`${name} failed`)) : Promise.resolve(result);
         };
     const device = {
-        on: () => undefined,
+        on: (_event: string, cb: () => void) => void (onDisconnect = cb),
         connect: record('connect'),
         disconnect: record('disconnect'),
         getName: () => Promise.resolve('AC3001234567890'),
@@ -47,7 +55,7 @@ function fakeBluetooth(options: FakeOptions = {}): { calls: string[]; open: type
         },
         destroy: () => void calls.push('destroy'),
     };
-    return { calls, open: (() => session) as unknown as typeof createBluetooth };
+    return { calls, open: (() => session) as unknown as typeof createBluetooth, drop: () => onDisconnect?.() };
 }
 
 function transportOn(open: typeof createBluetooth, debug: string[] = []): BlueZTransport {
@@ -95,5 +103,43 @@ describe('BlueZTransport discovery', () => {
         expect(err?.message).to.equal('connect failed');
         await transport.disconnect();
         expect(calls).to.include('destroy');
+    });
+});
+
+describe('BlueZTransport after losing the link', () => {
+    it('ends the BlueZ session once, without closing the lost link', async () => {
+        const { calls, open, drop } = fakeBluetooth();
+        const transport = transportOn(open);
+        let lost = 0;
+        await transport.connect(() => lost++);
+        calls.length = 0;
+
+        drop();
+        await transport.disconnect();
+        await transport.disconnect();
+        expect(calls).to.deep.equal(['destroy']);
+        expect(lost).to.equal(1);
+    });
+
+    it('stays quiet about later events of the old connection', async () => {
+        const { open, drop } = fakeBluetooth();
+        const transport = transportOn(open);
+        let lost = 0;
+        await transport.connect(() => lost++);
+
+        drop();
+        await transport.disconnect();
+        drop();
+        expect(lost).to.equal(1);
+    });
+
+    it('closes the link when it is still up', async () => {
+        const { calls, open } = fakeBluetooth();
+        const transport = transportOn(open);
+        await transport.connect(() => undefined);
+        calls.length = 0;
+
+        await transport.disconnect();
+        expect(calls).to.deep.equal(['disconnect', 'destroy']);
     });
 });

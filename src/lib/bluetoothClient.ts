@@ -341,6 +341,11 @@ export class BluetoothClient {
         this.linked = false;
         this.connection = undefined;
         this.rejectPending(new Error('device disconnected'));
+        // The adapter reconnects with a new client. Without this, the transport
+        // would keep its D-Bus connection and report the next loss once more.
+        this.transport
+            .disconnect()
+            .catch((err: Error) => this.log.debug(`Cleaning up the lost connection failed: ${err.message}`));
         this.onDisconnect();
     }
 }
