@@ -1,10 +1,17 @@
 import { WriteSingleRegister } from './commands';
 import type { DeviceCommand } from './commands';
+import { findReply } from './reply';
 import type { AdapterTimers, BleTransport, ClientLogger } from './transport';
 import { EncryptedConnection, PassthroughConnection } from './v2/connection';
 import type { Connection } from './v2/connection';
 
 const RESPONSE_TIMEOUT_MS = 5000;
+/**
+ * How long to wait for the rest of a reply that has started. The notifications
+ * of one reply follow each other within milliseconds, so after a second of
+ * silence the rest only comes with the next request.
+ */
+const REPLY_GAP_MS = 1000;
 const HANDSHAKE_TIMEOUT_MS = 15000;
 const MAX_ATTEMPTS = 5;
 const RETRY_DELAY_MS = 200;
@@ -33,7 +40,10 @@ export class BluetoothClient {
     private connection?: Connection;
     private linked = false;
 
+    /** Everything received for the current command, across all its attempts. */
     private notifyBuffer = Buffer.alloc(0);
+    /** Where in {@link notifyBuffer} the bytes of the current attempt start. */
+    private attemptStart = 0;
     private pending?: PendingCommand;
     private readonly queue: Array<() => void> = [];
     private busy = false;
@@ -163,6 +173,7 @@ export class BluetoothClient {
     /** Run a single command, retrying transient failures up to MAX_ATTEMPTS times. */
     private async attemptWithRetries(command: DeviceCommand): Promise<Buffer> {
         let lastError: RetryError = new Error('command failed');
+        this.notifyBuffer = Buffer.alloc(0);
         for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
             if (this.closed || !this.linked) {
                 throw new Error('not connected');
@@ -178,7 +189,8 @@ export class BluetoothClient {
                 // lost a part on the way.
                 this.log.debug(
                     `Command failed (${lastError.message}), attempt ${attempt}/${MAX_ATTEMPTS}: ` +
-                        `${command.describe()}, received ${this.notifyBuffer.length}/${command.responseSize()} bytes`,
+                        `${command.describe()}, received ${this.notifyBuffer.length - this.attemptStart}/` +
+                        `${command.responseSize()} bytes`,
                 );
                 await this.delayMs(RETRY_DELAY_MS);
             }
@@ -193,25 +205,35 @@ export class BluetoothClient {
                 reject(new Error('not connected'));
                 return;
             }
-            this.notifyBuffer = Buffer.alloc(0);
-            const timer = this.timers.setTimeout(() => {
-                if (this.pending?.timer === timer) {
-                    this.pending = undefined;
-                }
-                reject(retryable(new Error('response timeout')));
-            }, RESPONSE_TIMEOUT_MS);
-            this.pending = { command, resolve, reject, timer };
+            this.attemptStart = this.notifyBuffer.length;
+            const pending: PendingCommand = { command, resolve, reject, timer: undefined };
+            this.pending = pending;
+            this.armTimer(RESPONSE_TIMEOUT_MS, () => this.rejectPending(retryable(new Error('response timeout'))));
 
             // Bluetti expects write-without-response on ff02; the connection layer
             // encrypts the frame first for v2 devices.
             this.connection.write(command.frame).catch((err: Error) => {
-                if (this.pending?.timer === timer) {
-                    this.timers.clearTimeout(timer);
-                    this.pending = undefined;
+                if (this.pending === pending) {
+                    this.rejectPending(err);
                 }
-                reject(err);
             });
         });
+    }
+
+    /** (Re)start the timer of the in-flight attempt. */
+    private armTimer(ms: number, onExpire: () => void): void {
+        const pending = this.pending;
+        if (!pending) {
+            return;
+        }
+        if (pending.timer) {
+            this.timers.clearTimeout(pending.timer);
+        }
+        pending.timer = this.timers.setTimeout(() => {
+            if (this.pending === pending) {
+                onExpire();
+            }
+        }, ms);
     }
 
     async disconnect(): Promise<void> {
@@ -243,15 +265,25 @@ export class BluetoothClient {
         this.runNext();
     }
 
+    /** End the in-flight attempt: clear its timer and hand it over for settling. */
+    private takePending(): PendingCommand | undefined {
+        const pending = this.pending;
+        if (pending) {
+            this.timers.clearTimeout(pending.timer);
+            this.pending = undefined;
+        }
+        return pending;
+    }
+
     /** Reject the in-flight attempt, clearing its timer. */
     private rejectPending(err: Error): void {
-        const pending = this.pending;
-        if (!pending) {
-            return;
-        }
-        this.timers.clearTimeout(pending.timer);
-        this.pending = undefined;
-        pending.reject(err);
+        this.takePending()?.reject(err);
+    }
+
+    /** Resolve the in-flight attempt with a validated response frame. */
+    private resolvePending(frame: Buffer): void {
+        const pending = this.takePending();
+        pending?.resolve(pending.command.parseResponse(frame));
     }
 
     /** Handle a complete (decrypted) plaintext chunk from the connection layer. */
@@ -271,18 +303,33 @@ export class BluetoothClient {
         this.notifyBuffer = Buffer.concat([this.notifyBuffer, data]);
         const cmd = pending.command;
 
-        if (this.notifyBuffer.length === cmd.responseSize()) {
-            if (cmd.isValidResponse(this.notifyBuffer)) {
-                this.timers.clearTimeout(pending.timer);
-                this.pending = undefined;
-                pending.resolve(cmd.parseResponse(this.notifyBuffer));
-            } else {
-                // Corrupt frame - retryable.
-                this.rejectPending(retryable(new Error('checksum failed')));
+        const reply = findReply(cmd, this.notifyBuffer.subarray(this.attemptStart));
+        if (reply.state === 'complete') {
+            if (reply.offset > 0) {
+                this.log.debug(`Skipped ${reply.offset} stray byte(s) in front of the reply to ${cmd.describe()}`);
             }
-        } else if (cmd.isExceptionResponse(this.notifyBuffer)) {
+            this.resolvePending(reply.frame);
+            return;
+        }
+        if (reply.state === 'exception') {
             // The device rejected the request itself - don't retry.
-            this.rejectPending(new ModbusError(this.notifyBuffer[2]));
+            this.rejectPending(new ModbusError(reply.code));
+            return;
+        }
+
+        // Bytes the device kept back may complete the reply to the previous
+        // attempt. The reply to this one is usually still on its way, so let it
+        // finish: it is the newer one, and the next request must not cut into it.
+        const earlier = this.attemptStart > 0 ? findReply(cmd, this.notifyBuffer) : reply;
+        if (earlier.state === 'complete') {
+            this.armTimer(REPLY_GAP_MS, () => {
+                this.log.debug(`Completed the reply to ${cmd.describe()} with bytes that arrived after the retry`);
+                this.resolvePending(earlier.frame);
+            });
+        } else if (reply.state === 'corrupt') {
+            this.rejectPending(retryable(new Error('checksum failed')));
+        } else if (reply.state === 'partial') {
+            this.armTimer(REPLY_GAP_MS, () => this.rejectPending(retryable(new Error('incomplete response'))));
         }
     }
 

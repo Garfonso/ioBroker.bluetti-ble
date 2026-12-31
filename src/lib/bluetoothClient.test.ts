@@ -151,6 +151,16 @@ async function connected(log: ClientLogger = silentLog): Promise<Harness> {
     };
 }
 
+/** Let the current attempt fail after `ms` and the retry delay pass. */
+async function failAttempt(h: Harness, ms: number): Promise<void> {
+    h.timers.advance(ms);
+    await Promise.resolve();
+    await Promise.resolve();
+    h.timers.advance(200);
+    await Promise.resolve();
+    await Promise.resolve();
+}
+
 describe('BluetoothClient over a transport', () => {
     it('writes the command frame and resolves with the parsed response', async () => {
         const h = await connected();
@@ -209,19 +219,141 @@ describe('BluetoothClient over a transport', () => {
         await Promise.resolve();
         await Promise.resolve();
         const reply = readResponse(new Array<number>(61).fill(0));
+        await failAttempt(h, 5000);
         h.transport.emit(reply.subarray(0, 20));
-
-        h.timers.advance(5000);
-        await Promise.resolve();
-        h.timers.advance(200);
-        await Promise.resolve();
-        await Promise.resolve();
+        await failAttempt(h, 1000);
         h.transport.emit(reply);
         await result;
 
         expect(lines).to.deep.equal([
-            'Command failed (response timeout), attempt 1/5: read 3001+61, received 20/127 bytes',
+            'Command failed (response timeout), attempt 1/5: read 3001+61, received 0/127 bytes',
+            'Command failed (incomplete response), attempt 2/5: read 3001+61, received 20/127 bytes',
         ]);
+    });
+
+    describe('when the device holds back the last byte of a reply', () => {
+        // Hardware log of an AC300, 2026-12-31: 78/79 bytes, then 80/79. The
+        // missing byte is not lost, it comes in front of the next reply.
+        const registers = (seed: number): number[] => Array.from({ length: 37 }, (_, i) => seed * 256 + i);
+        const first = readResponse(registers(1));
+        const second = readResponse(registers(2));
+        const third = readResponse(registers(3));
+        const payload = (frame: Buffer): string => frame.subarray(3, -2).toString('hex');
+
+        /** A notification carries at most 20 bytes unless a larger MTU was agreed on. */
+        function emitChunked(h: Harness, data: Buffer): void {
+            for (let i = 0; i < data.length; i += 20) {
+                h.transport.emit(data.subarray(i, i + 20));
+            }
+        }
+
+        async function startRead(lines: string[] = []): Promise<{ h: Harness; result: Promise<Buffer> }> {
+            const h = await connected({ ...silentLog, debug: msg => void lines.push(msg) });
+            const result = h.client.perform(new ReadHoldingRegisters(91, 37));
+            await Promise.resolve();
+            await Promise.resolve();
+            return { h, result };
+        }
+
+        for (const [name, emit] of [
+            ['one notification', (h: Harness, data: Buffer): void => h.transport.emit(data)],
+            ['20 byte notifications', emitChunked],
+        ] as const) {
+            it(`finds the next reply behind the late byte (${name})`, async () => {
+                const lines: string[] = [];
+                const { h, result } = await startRead(lines);
+
+                emit(h, first.subarray(0, 78));
+                await failAttempt(h, 1000);
+                expect(h.transport.writes, 'retried after a second, not after five').to.have.lengthOf(2);
+
+                emit(h, Buffer.concat([first.subarray(78), second]));
+                expect((await result).toString('hex')).to.equal(payload(second));
+                expect(h.timers.count, 'no timer left behind').to.equal(0);
+                expect(lines).to.deep.equal([
+                    'Command failed (incomplete response), attempt 1/5: read 91+37, received 78/79 bytes',
+                    'Skipped 1 stray byte(s) in front of the reply to read 91+37',
+                ]);
+            });
+        }
+
+        it('completes the earlier reply if every reply is cut short', async () => {
+            // Used to end in five "checksum failed" and a failed polling cycle:
+            // one late byte plus 78 bytes are 79 bytes, but not a frame.
+            const lines: string[] = [];
+            const { h, result } = await startRead(lines);
+
+            emitChunked(h, first.subarray(0, 78));
+            await failAttempt(h, 1000);
+            emitChunked(h, Buffer.concat([first.subarray(78), second.subarray(0, 78)]));
+            h.timers.advance(1000);
+
+            expect((await result).toString('hex')).to.equal(payload(first));
+            expect(h.transport.writes, 'two attempts are enough').to.have.lengthOf(2);
+            expect(lines[1]).to.equal('Completed the reply to read 91+37 with bytes that arrived after the retry');
+        });
+
+        it('waits for the reply that is still arriving before it settles for the earlier one', async () => {
+            const { h, result } = await startRead();
+            let settled = false;
+            void result.then(() => (settled = true));
+
+            h.transport.emit(first.subarray(0, 78));
+            await failAttempt(h, 1000);
+            h.transport.emit(first.subarray(78));
+            h.timers.advance(900);
+            h.transport.emit(second.subarray(0, 40));
+            h.timers.advance(900);
+            await Promise.resolve();
+            await Promise.resolve();
+            expect(settled, 'the next request must not cut into a running reply').to.equal(false);
+
+            h.transport.emit(second.subarray(40));
+            expect((await result).toString('hex')).to.equal(payload(second));
+        });
+
+        it('ignores a late byte in front of the reply to the next command', async () => {
+            const { h, result } = await startRead();
+            h.transport.emit(first);
+            await result;
+
+            const next = h.client.perform(new ReadHoldingRegisters(70, 2));
+            await Promise.resolve();
+            await Promise.resolve();
+            h.transport.emit(Buffer.concat([third.subarray(78), readResponse([0x1234, 0x5678])]));
+            expect((await next).toString('hex')).to.equal('12345678');
+        });
+
+        it('does not carry a cut reply over to the next command', async () => {
+            const { h, result } = await startRead();
+            for (let attempt = 1; attempt <= 5; attempt++) {
+                h.transport.emit(first.subarray(0, 10));
+                await failAttempt(h, 1000);
+            }
+            expect(await result.catch((e: Error) => e.message)).to.equal('incomplete response');
+
+            const next = h.client.perform(new ReadHoldingRegisters(91, 37));
+            await Promise.resolve();
+            await Promise.resolve();
+            h.transport.emit(second);
+            expect((await next).toString('hex')).to.equal(payload(second));
+        });
+    });
+
+    it('retries a corrupt reply at once', async () => {
+        const h = await connected();
+        const result = h.client.perform(new ReadHoldingRegisters(100, 1));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        const broken = readResponse([0x0007]);
+        broken[4] ^= 0xff;
+        h.transport.emit(broken);
+        await failAttempt(h, 0);
+
+        expect(h.transport.writes).to.have.lengthOf(2);
+        h.transport.emit(readResponse([0x0007]));
+        expect((await result).readUInt16BE(0)).to.equal(7);
     });
 
     it('does not retry a MODBUS exception response', async () => {

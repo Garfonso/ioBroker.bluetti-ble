@@ -1,5 +1,8 @@
 import { modbusCrc } from './crc';
 
+/** The MODBUS address every Bluetti device answers to. */
+export const MODBUS_ADDRESS = 1;
+
 /**
  * MODBUS-over-Bluetooth command frames.
  * Ported from bluetti_mqtt/core/commands.py.
@@ -15,7 +18,7 @@ export abstract class DeviceCommand {
         this.functionCode = functionCode;
 
         const buf = Buffer.alloc(data.length + 4);
-        buf[0] = 1; // MODBUS address
+        buf[0] = MODBUS_ADDRESS;
         buf[1] = functionCode;
         data.copy(buf, 2);
         const crc = modbusCrc(buf.subarray(0, buf.length - 2));
@@ -26,11 +29,17 @@ export abstract class DeviceCommand {
     /** Expected total response size in bytes (used to know when a response is complete). */
     abstract responseSize(): number;
 
+    /** The bytes a regular response starts with, to find it behind stray bytes. */
+    responseHeader(): Buffer {
+        return Buffer.from([MODBUS_ADDRESS, this.functionCode]);
+    }
+
     /** Short form for the log, so a failing command can be told from the others. */
     abstract describe(): string;
 
     isExceptionResponse(response: Buffer): boolean {
-        return response.length >= 2 && response[1] === this.functionCode + 0x80;
+        // Three bytes, because the exception code is the third one.
+        return response.length >= 3 && response[0] === MODBUS_ADDRESS && response[1] === this.functionCode + 0x80;
     }
 
     isValidResponse(response: Buffer): boolean {
@@ -66,6 +75,11 @@ export class ReadHoldingRegisters extends DeviceCommand {
     responseSize(): number {
         // 3 byte header + 2 bytes per register + 2 byte crc
         return 2 * this.quantity + 5;
+    }
+
+    responseHeader(): Buffer {
+        // The third byte is the number of data bytes that follow.
+        return Buffer.from([MODBUS_ADDRESS, this.functionCode, 2 * this.quantity]);
     }
 
     describe(): string {
