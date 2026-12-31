@@ -120,7 +120,7 @@ class BluettiBle extends utils.Adapter {
             return;
         }
         const transport = this.buildTransport(mac);
-        this.client = new BluetoothClient(
+        const client = new BluetoothClient(
             mac,
             this.log,
             () => this.handleDisconnect(mac),
@@ -130,22 +130,26 @@ class BluettiBle extends utils.Adapter {
             },
             transport,
         );
+        this.client = client;
         try {
-            await this.client.connect();
+            await client.connect();
         } catch (err) {
+            if (this.client !== client) {
+                return;
+            }
             this.log.warn(`Connection failed: ${(err as Error).message}. Retrying in 15s.`);
-            await this.client.disconnect().catch(() => undefined);
+            await client.disconnect().catch(() => undefined);
             this.scheduleReconnect(mac, 15000);
             return;
         }
 
-        const device = this.resolveDevice(this.client.name);
+        const device = this.resolveDevice(client.name);
         if (!device) {
             this.log.error(
-                `Could not determine device type. Advertised name: "${this.client.name ?? '?'}". ` +
+                `Could not determine device type. Advertised name: "${client.name ?? '?'}". ` +
                     `Set the device type manually in settings. Supported: ${SUPPORTED_TYPES.join(', ')}.`,
             );
-            await this.client.disconnect().catch(() => undefined);
+            await client.disconnect().catch(() => undefined);
             return;
         }
         this.device = device;
@@ -154,10 +158,15 @@ class BluettiBle extends utils.Adapter {
 
         const encrypted = this.resolveEncryption(device);
         try {
-            await this.client.beginSession(encrypted);
+            await client.beginSession(encrypted);
         } catch (err) {
+            // If the link drops during the handshake, this only fails after the
+            // reconnect has started. The newer attempt must be left alone then.
+            if (this.client !== client) {
+                return;
+            }
             this.log.warn(`Session setup failed: ${(err as Error).message}. Retrying in 15s.`);
-            await this.client.disconnect().catch(() => undefined);
+            await client.disconnect().catch(() => undefined);
             this.scheduleReconnect(mac, 15000);
             return;
         }
@@ -310,7 +319,9 @@ class BluettiBle extends utils.Adapter {
             this.polling = false;
         }
 
-        if (!this.stopping) {
+        // After a lost link the reconnect starts polling again. A timer set here
+        // would survive it and poll a second time, next to the new one.
+        if (!this.stopping && this.client?.connected) {
             this.pollTimer = this.setTimeout(() => void this.poll(), this.config.pollInterval * 1000);
         }
     }
