@@ -38,6 +38,8 @@ export class BlueZTransport implements BleTransport {
         private readonly log: ClientLogger,
         /** Controller to use, e.g. "hci0"; the first one BlueZ offers by default. */
         private readonly requestedController?: string,
+        /** Opens the BlueZ session; replaced in tests. */
+        private readonly openBluetooth: typeof createBluetooth = createBluetooth,
     ) {}
 
     async connect(onDisconnect: () => void): Promise<void> {
@@ -45,7 +47,7 @@ export class BlueZTransport implements BleTransport {
         this.busErrorSeen = false;
         this.onDisconnect = onDisconnect;
 
-        const { bluetooth, destroy } = createBluetooth();
+        const { bluetooth, destroy } = this.openBluetooth();
         this.destroyBluetooth = destroy;
 
         // The bus is not part of node-ble's public API and therefore missing from
@@ -75,7 +77,8 @@ export class BlueZTransport implements BleTransport {
         if (!(await this.adapter.isPowered())) {
             throw new Error(`Bluetooth controller ${this.controller} is not powered on`);
         }
-        if (!(await this.adapter.isDiscovering())) {
+        const startedDiscovery = !(await this.adapter.isDiscovering());
+        if (startedDiscovery) {
             await this.adapter.startDiscovery();
         }
 
@@ -85,6 +88,9 @@ export class BlueZTransport implements BleTransport {
         this.device.on('disconnect', () => this.handleDisconnect());
 
         await this.device.connect();
+        if (startedDiscovery) {
+            await this.stopDiscovery(this.adapter);
+        }
         this.name = await this.device.getName().catch(() => undefined);
         this.log.info(`Connected to ${this.address}${this.name ? ` (${this.name})` : ''}`);
 
@@ -92,6 +98,23 @@ export class BlueZTransport implements BleTransport {
         const service = await gatt.getPrimaryService(SERVICE_UUID);
         this.writeChar = await service.getCharacteristic(WRITE_UUID);
         this.notifyChar = await service.getCharacteristic(NOTIFY_UUID);
+    }
+
+    /**
+     * End the discovery started in {@link connect}. BlueZ would otherwise keep
+     * scanning for as long as our D-Bus connection exists, on the same radio that
+     * carries the link to the device. A failure costs radio time only, so it must
+     * not fail the connection.
+     *
+     * @param adapter the controller the discovery runs on
+     */
+    private async stopDiscovery(adapter: Adapter): Promise<void> {
+        try {
+            await adapter.stopDiscovery();
+            this.log.debug('Connected, stopped the Bluetooth discovery');
+        } catch (err) {
+            this.log.debug(`Could not stop the Bluetooth discovery: ${(err as Error).message}`);
+        }
     }
 
     async startNotifications(onData: (data: Buffer) => void): Promise<void> {
